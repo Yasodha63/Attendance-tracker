@@ -43,18 +43,21 @@ export default function BlinkFaceCapture({
   useEffect(() => {
     const loadModels = async () => {
       try {
+        console.log('Loading face-api.js models from /models...');
         const MODEL_URL = '/models';
         await Promise.all([
           faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
           faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
           faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL)
         ]);
+        console.log('All models loaded successfully');
         setModelsLoaded(true);
         setStatus('Models loaded. Starting camera...');
       } catch (error) {
         console.error('Error loading models:', error);
-        toast.error('Failed to load face detection models');
-        setStatus('Error loading models');
+        console.error('Full error:', JSON.stringify(error, null, 2));
+        toast.error('Failed to load face detection models: ' + (error instanceof Error ? error.message : String(error)));
+        setStatus('Error loading models: ' + (error instanceof Error ? error.message : 'Unknown error'));
       }
     };
 
@@ -67,6 +70,7 @@ export default function BlinkFaceCapture({
 
     const startCamera = async () => {
       try {
+        console.log('Requesting camera access...');
         const stream = await navigator.mediaDevices.getUserMedia({
           video: {
             width: 640,
@@ -74,18 +78,22 @@ export default function BlinkFaceCapture({
             facingMode: 'user'
           }
         });
+        console.log('Camera access granted, stream:', stream);
 
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
           streamRef.current = stream;
           await videoRef.current.play();
+          console.log('Video playback started');
           setStatus('Camera ready. Look at the camera...');
           setIsDetecting(true);
         }
       } catch (error) {
         console.error('Error accessing camera:', error);
-        toast.error('Camera access denied');
-        setStatus('Camera error');
+        console.error('Camera error details:', JSON.stringify(error, null, 2));
+        const errorMsg = error instanceof Error ? error.message : String(error);
+        toast.error('Camera access denied: ' + errorMsg);
+        setStatus('Camera error: ' + errorMsg);
       }
     };
 

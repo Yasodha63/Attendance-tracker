@@ -26,9 +26,9 @@ export async function checkForgery(imageData: ImageData): Promise<{
   }
   variance = variance / pixelCount;
 
-  // Low variance (< 1000) may indicate a photo of a document
+  // Low variance (< 2500) may indicate a photo of a document
   // High variance (> 3000) is more likely an original document
-  const isForged = variance < 1000;
+  const isForged = variance < 2500;
   const confidence = Math.min(1, variance / 3000);
 
   return { isForged, confidence, variance };

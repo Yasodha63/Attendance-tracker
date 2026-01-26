@@ -1,6 +1,6 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, User } from 'firebase/auth';
-import { getFirestore, collection, doc, setDoc, getDoc, getDocs, query, where, Timestamp, addDoc, onSnapshot } from 'firebase/firestore';
+import { getFirestore, collection, doc, setDoc, getDoc, getDocs, query, where, Timestamp, addDoc, onSnapshot, enableIndexedDbPersistence } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import { getFunctions } from 'firebase/functions';
 
@@ -22,6 +22,17 @@ export const db = getFirestore(app);
 export const storage = getStorage(app);
 export const functions = getFunctions(app);
 
+// Enable offline persistence
+enableIndexedDbPersistence(db).catch((err) => {
+  if (err.code === 'failed-precondition') {
+    console.log('Multiple tabs open, persistence can only be enabled in one tab at a time.');
+  } else if (err.code === 'unimplemented') {
+    console.log('The current browser does not support persistence.');
+  } else {
+    console.log('Offline persistence enabled');
+  }
+});
+
 // Auth helpers
 export async function login(email: string, password: string): Promise<User> {
   const userCredential = await signInWithEmailAndPassword(auth, email, password);
@@ -35,6 +46,42 @@ export async function register(email: string, password: string): Promise<User> {
 
 export async function logout(): Promise<void> {
   await signOut(auth);
+}
+
+// Initialize admin account if it doesn't exist
+export async function initializeAdminAccount(): Promise<void> {
+  try {
+    const adminEmail = 'admin@attendance.test';
+    const adminPassword = 'admin123';
+    
+    try {
+      // Try to login with admin credentials
+      await login(adminEmail, adminPassword);
+    } catch (error: any) {
+      // If admin doesn't exist, create the account
+      if (error.code === 'auth/user-not-found' || error.code === 'auth/invalid-credential') {
+        try {
+          const adminUser = await register(adminEmail, adminPassword);
+          // Save admin profile
+          await updateStudent(adminUser.uid, {
+            rollNo: 'admin',
+            name: 'Administrator',
+            section: 'Admin',
+            email: adminEmail,
+            classId: 'ADMIN'
+          });
+          console.log('Admin account created successfully');
+        } catch (registerError: any) {
+          // Admin account might already exist but with different credentials
+          if (registerError.code !== 'auth/email-already-in-use') {
+            console.error('Failed to create admin account:', registerError);
+          }
+        }
+      }
+    }
+  } catch (error) {
+    console.error('Error initializing admin account:', error);
+  }
 }
 
 // Firestore helpers
@@ -52,7 +99,9 @@ export interface AttendanceRecord {
 
 export interface Student {
   id: string;
+  rollNo: string;
   name: string;
+  section: string;
   email: string;
   classId: string;
   faceDescriptor?: number[] | Float32Array; // Store as number[] in Firestore, convert to Float32Array when loading
@@ -96,7 +145,7 @@ export async function markAttendance(record: Omit<AttendanceRecord, 'hash'>): Pr
 export async function getStudent(studentId: string): Promise<Student | null> {
   const docRef = doc(db, 'students', studentId);
   const docSnap = await getDoc(docRef);
-  
+
   if (docSnap.exists()) {
     const data = docSnap.data();
     // Convert number[] back to Float32Array if present
@@ -105,7 +154,24 @@ export async function getStudent(studentId: string): Promise<Student | null> {
     }
     return { id: docSnap.id, ...data } as Student;
   }
-  
+
+  return null;
+}
+
+export async function getStudentByRollNo(rollNo: string): Promise<Student | null> {
+  const q = query(collection(db, 'students'), where('rollNo', '==', rollNo));
+  const querySnapshot = await getDocs(q);
+
+  if (!querySnapshot.empty) {
+    const doc = querySnapshot.docs[0];
+    const data = doc.data();
+    // Convert number[] back to Float32Array if present
+    if (data.faceDescriptor && Array.isArray(data.faceDescriptor)) {
+      data.faceDescriptor = new Float32Array(data.faceDescriptor);
+    }
+    return { id: doc.id, ...data } as Student;
+  }
+
   return null;
 }
 
